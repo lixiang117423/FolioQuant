@@ -1,0 +1,15 @@
+[package]
+name = "leaftool-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "leaftool"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+leaftool-core = { path = "../leaftool-core" }
+serde_json.workspace = true

@@ -1,0 +1,8 @@
+/target
+/scratch
+/fixtures/r_golden
+/fixtures/rust_out
+*.RData
+.DS_Store
+node_modules
+dist
