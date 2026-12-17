@@ -33,6 +33,8 @@ pub struct TrainingConfig {
     /// 可选自定义模型输出路径；为 None 时默认输出到 `<path_training>/<basename>.leaftool.json`
     pub model_out: Option<PathBuf>,
     pub seed: Option<u64>,
+    /// 并发线程数（<=1 为单线程，>1 使用独立 rayon 线程池加速图像读取与 SVM 评估）
+    pub parallel_threads: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,9 +123,7 @@ pub fn train_folder(cfg: &TrainingConfig) -> Result<TrainingResult> {
     }
 
     let num_classes = groups.len();
-    let mut features: Vec<[f64; 3]> = Vec::new();
-    let mut labels: Vec<usize> = Vec::new();
-
+    let mut group_files: Vec<(usize, Vec<PathBuf>)> = Vec::with_capacity(num_classes);
     for (cls_idx, group) in groups.iter().enumerate() {
         let dir = cfg.path_training.join(group);
         let files = list_image_files(&dir)?;
@@ -133,21 +133,52 @@ pub fn train_folder(cfg: &TrainingConfig) -> Result<TrainingResult> {
                 dir.display()
             )));
         }
+        group_files.push((cls_idx, files));
+    }
+
+    // 读取各训练补丁像素（多核模式下按图像并行解码，再按确定顺序合并以保证随机种子完全复现）
+    let read_group = |files: &[PathBuf]| -> Result<Vec<[f64; 3]>> {
+        let mut out = Vec::new();
         for file in files {
-            let img = read_rgb_image(&file)?;
-            features.reserve(img.len());
-            labels.reserve(img.len());
+            let img = read_rgb_image(file)?;
+            out.reserve(img.len());
             for i in 0..img.len() {
-                features.push(pixel_to_features(
+                out.push(pixel_to_features(
                     img.r[i],
                     img.g[i],
                     img.b[i],
                     cfg.colormodel,
                     cfg.transform,
                 ));
-                labels.push(cls_idx);
             }
         }
+        Ok(out)
+    };
+
+    let per_group_feats: Vec<Vec<[f64; 3]>> = if cfg.parallel_threads <= 1 {
+        group_files
+            .iter()
+            .map(|(_, files)| read_group(files))
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(cfg.parallel_threads)
+            .build()
+            .map_err(|e| LeAFtoolError::Training(format!("Failed to build thread pool: {e}")))?;
+        pool.install(|| {
+            group_files
+                .par_iter()
+                .map(|(_, files)| read_group(files))
+                .collect::<Result<Vec<_>>>()
+        })?
+    };
+
+    let total_est: usize = per_group_feats.iter().map(|v| v.len()).sum();
+    let mut features: Vec<[f64; 3]> = Vec::with_capacity(total_est);
+    let mut labels: Vec<usize> = Vec::with_capacity(total_est);
+    for ((cls_idx, _), g_feats) in group_files.into_iter().zip(per_group_feats.into_iter()) {
+        labels.resize(labels.len() + g_feats.len(), cls_idx);
+        features.extend(g_feats);
     }
 
     let n = features.len();
@@ -191,10 +222,23 @@ pub fn train_folder(cfg: &TrainingConfig) -> Result<TrainingResult> {
             // 与原版 e1071::svm(..., kernel="radial", gamma=10, cost=1.8) 完全一致
             let full_m = SvmModel::fit(&features, &labels, num_classes, 10.0, 1.8)?;
             let eval_m = SvmModel::fit(&train_feats, &train_labels, num_classes, 10.0, 1.8)?;
-            let preds = test_idx
-                .par_iter()
-                .map(|&i| eval_m.predict_one(features[i]))
-                .collect();
+            let preds = if cfg.parallel_threads <= 1 {
+                test_idx
+                    .iter()
+                    .map(|&i| eval_m.predict_one(features[i]))
+                    .collect()
+            } else {
+                let pool = rayon::ThreadPoolBuilder::new()
+                    .num_threads(cfg.parallel_threads)
+                    .build()
+                    .map_err(|e| LeAFtoolError::Training(format!("Failed to build thread pool: {e}")))?;
+                pool.install(|| {
+                    test_idx
+                        .par_iter()
+                        .map(|&i| eval_m.predict_one(features[i]))
+                        .collect()
+                })
+            };
             (ClassifierPayload::Svm(full_m), preds)
         }
     };
@@ -300,6 +344,9 @@ pub struct AnalysisConfig {
     pub watershed_lesion_ext: usize,
     pub out_position: String,
     pub parallel_threads: usize,
+    /// 可选物理比例尺（像素/厘米，px/cm）；设置后 TSV 自动附加 cm² 面积与 cm 周长列
+    #[serde(default)]
+    pub px_per_cm: Option<f64>,
 }
 
 impl AnalysisConfig {
@@ -325,6 +372,7 @@ impl AnalysisConfig {
             watershed_lesion_ext: 0,
             out_position: "right".into(),
             parallel_threads: 1,
+            px_per_cm: None,
         }
     }
 }
@@ -414,6 +462,14 @@ where
             cfg.path_images.display()
         )));
     }
+    if let Some(p) = cfg.px_per_cm {
+        if !p.is_finite() || p <= 0.0 {
+            return Err(LeAFtoolError::InvalidParameter {
+                param: "px_per_cm".into(),
+                message: format!("Invalid scale px_per_cm: {p}; expected a positive finite number"),
+            });
+        }
+    }
     std::fs::create_dir_all(&cfg.path_result)?;
 
     let model: TrainedModel = serde_json::from_str(&std::fs::read_to_string(&cfg.model_path)?)?;
@@ -442,8 +498,12 @@ where
     }
 
     // 写出参数留痕文件 LeAFtool-parameters-input.txt
+    let scale_line = match cfg.px_per_cm {
+        Some(p) => format!("px_per_cm: {:.6} (px_per_cm2: {:.6})\n", p, p * p),
+        None => String::new(),
+    };
     let param_txt = format!(
-        "Model file: {}\nSamples folder: {}\nOutput folder: {}\nleaf area min: {}\nLeaf border size: {}\nlesion border size: {}\nlesion area min: {}\nlesion area max: {}\nlesion eccentricity: min {}\tmax {}\nlesion color border: {}\nlesion color bodies: {}\nleaf color border: {}\nleaf color bodies: {}\nblur diameter: {}\nwatershed Leaf Ext: {}\nwatershed Lesion Ext: {}\nout position: {}\nparallelMode: {}\n",
+        "Model file: {}\nSamples folder: {}\nOutput folder: {}\nleaf area min: {}\nLeaf border size: {}\nlesion border size: {}\nlesion area min: {}\nlesion area max: {}\nlesion eccentricity: min {}\tmax {}\nlesion color border: {}\nlesion color bodies: {}\nleaf color border: {}\nleaf color bodies: {}\nblur diameter: {}\nwatershed Leaf Ext: {}\nwatershed Lesion Ext: {}\nout position: {}\nparallelMode: {}\n{}",
         cfg.model_path.display(),
         cfg.path_images.display(),
         cfg.path_result.display(),
@@ -463,6 +523,7 @@ where
         ws_lesion_ext,
         cfg.out_position,
         cfg.parallel_threads,
+        scale_line,
     );
     std::fs::write(cfg.path_result.join("LeAFtool-parameters-input.txt"), param_txt)?;
 
@@ -511,7 +572,7 @@ where
     }
 
     let merge_resume_path = cfg.path_result.join("merge_ResumeCount.csv");
-    write_merge_tsv(&merge_resume_path, &all_merged)?;
+    write_merge_tsv(&merge_resume_path, &all_merged, cfg.px_per_cm)?;
 
     Ok(AnalysisBatchResult {
         samples: statuses,
@@ -857,6 +918,7 @@ fn analyse_single_image(
         image_width: w,
         image_height: h,
         out_position: cfg.out_position.clone(),
+        px_per_cm: cfg.px_per_cm,
         leaf_mask_file: leaf_mask_name,
         leaves: edit_leaves,
     };
@@ -881,10 +943,12 @@ fn analyse_single_image(
     write_all_lesions_tsv(
         &cfg.path_result.join(format!("{stem}_All_lesions.csv")),
         &all_lesion_rows,
+        cfg.px_per_cm,
     )?;
     write_merge_tsv(
         &cfg.path_result.join(format!("{stem}_Merge_lesions.csv")),
         &merge_rows,
+        cfg.px_per_cm,
     )?;
 
     Ok((
@@ -899,54 +963,121 @@ fn analyse_single_image(
     ))
 }
 
-pub(crate) fn write_all_lesions_tsv(path: &Path, rows: &[LesionRow]) -> Result<()> {
+pub(crate) fn write_all_lesions_tsv(
+    path: &Path,
+    rows: &[LesionRow],
+    px_per_cm: Option<f64>,
+) -> Result<()> {
     let mut f = File::create(path)?;
-    writeln!(
-        f,
-        "image\tleaf.number\tleaf.surface\tlesion.status\tlesion.number\tlesion.surface\tlesion.perimeter\tlesion.radius.mean\tlesion.radius.sd\tlesion.radius.min\tlesion.radius.max\tm.cx\tm.cy\tm.majoraxis\tm.eccentricity\tm.theta"
-    )?;
-    for r in rows {
+    let scale = px_per_cm.filter(|&p| p.is_finite() && p > 0.0);
+    if scale.is_some() {
         writeln!(
             f,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}",
-            r.image,
-            r.leaf_number,
-            r.leaf_surface,
-            r.lesion_status,
-            r.lesion_number,
-            r.lesion_surface,
-            r.lesion_perimeter,
-            r.lesion_radius_mean,
-            r.lesion_radius_sd,
-            r.lesion_radius_min,
-            r.lesion_radius_max,
-            r.m_cx,
-            r.m_cy,
-            r.m_majoraxis,
-            r.m_eccentricity,
-            r.m_theta,
+            "image\tleaf.number\tleaf.surface\tlesion.status\tlesion.number\tlesion.surface\tlesion.perimeter\tlesion.radius.mean\tlesion.radius.sd\tlesion.radius.min\tlesion.radius.max\tm.cx\tm.cy\tm.majoraxis\tm.eccentricity\tm.theta\tleaf.surface.cm2\tlesion.surface.cm2\tlesion.perimeter.cm"
         )?;
+    } else {
+        writeln!(
+            f,
+            "image\tleaf.number\tleaf.surface\tlesion.status\tlesion.number\tlesion.surface\tlesion.perimeter\tlesion.radius.mean\tlesion.radius.sd\tlesion.radius.min\tlesion.radius.max\tm.cx\tm.cy\tm.majoraxis\tm.eccentricity\tm.theta"
+        )?;
+    }
+    for r in rows {
+        if let Some(p) = scale {
+            let div = p * p;
+            writeln!(
+                f,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.6}\t{:.6}\t{:.6}",
+                r.image,
+                r.leaf_number,
+                r.leaf_surface,
+                r.lesion_status,
+                r.lesion_number,
+                r.lesion_surface,
+                r.lesion_perimeter,
+                r.lesion_radius_mean,
+                r.lesion_radius_sd,
+                r.lesion_radius_min,
+                r.lesion_radius_max,
+                r.m_cx,
+                r.m_cy,
+                r.m_majoraxis,
+                r.m_eccentricity,
+                r.m_theta,
+                r.leaf_surface as f64 / div,
+                r.lesion_surface as f64 / div,
+                r.lesion_perimeter as f64 / p,
+            )?;
+        } else {
+            writeln!(
+                f,
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}\t{:.8}",
+                r.image,
+                r.leaf_number,
+                r.leaf_surface,
+                r.lesion_status,
+                r.lesion_number,
+                r.lesion_surface,
+                r.lesion_perimeter,
+                r.lesion_radius_mean,
+                r.lesion_radius_sd,
+                r.lesion_radius_min,
+                r.lesion_radius_max,
+                r.m_cx,
+                r.m_cy,
+                r.m_majoraxis,
+                r.m_eccentricity,
+                r.m_theta,
+            )?;
+        }
     }
     Ok(())
 }
 
-pub(crate) fn write_merge_tsv(path: &Path, rows: &[LeafSummaryRow]) -> Result<()> {
+pub(crate) fn write_merge_tsv(
+    path: &Path,
+    rows: &[LeafSummaryRow],
+    px_per_cm: Option<f64>,
+) -> Result<()> {
     let mut f = File::create(path)?;
-    writeln!(
-        f,
-        "image\tleaf.number\tleaf.surface\tlesion.nb\tlesion.surface\tpourcent.lesions"
-    )?;
-    for r in rows {
+    let scale = px_per_cm.filter(|&p| p.is_finite() && p > 0.0);
+    if scale.is_some() {
         writeln!(
             f,
-            "{}\t{}\t{}\t{}\t{}\t{:.8}",
-            r.image,
-            r.leaf_number,
-            r.leaf_surface,
-            r.lesion_nb,
-            r.lesion_surface,
-            r.pourcent_lesions,
+            "image\tleaf.number\tleaf.surface\tlesion.nb\tlesion.surface\tpourcent.lesions\tleaf.surface.cm2\tlesion.surface.cm2"
         )?;
+    } else {
+        writeln!(
+            f,
+            "image\tleaf.number\tleaf.surface\tlesion.nb\tlesion.surface\tpourcent.lesions"
+        )?;
+    }
+    for r in rows {
+        if let Some(p) = scale {
+            let div = p * p;
+            writeln!(
+                f,
+                "{}\t{}\t{}\t{}\t{}\t{:.8}\t{:.6}\t{:.6}",
+                r.image,
+                r.leaf_number,
+                r.leaf_surface,
+                r.lesion_nb,
+                r.lesion_surface,
+                r.pourcent_lesions,
+                r.leaf_surface as f64 / div,
+                r.lesion_surface as f64 / div,
+            )?;
+        } else {
+            writeln!(
+                f,
+                "{}\t{}\t{}\t{}\t{}\t{:.8}",
+                r.image,
+                r.leaf_number,
+                r.leaf_surface,
+                r.lesion_nb,
+                r.lesion_surface,
+                r.pourcent_lesions,
+            )?;
+        }
     }
     Ok(())
 }

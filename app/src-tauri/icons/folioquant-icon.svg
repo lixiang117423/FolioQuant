@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="sq-bg" x1="12%" y1="8%" x2="88%" y2="92%">
+      <stop offset="0%" stop-color="#168462"/>
+      <stop offset="52%" stop-color="#0D5E45"/>
+      <stop offset="100%" stop-color="#073A2B"/>
+    </linearGradient>
+    <linearGradient id="sq-rim" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="leaf-fill" x1="20%" y1="80%" x2="82%" y2="18%">
+      <stop offset="0%" stop-color="#D8F3E8"/>
+      <stop offset="55%" stop-color="#F2FCF8"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="lesion-fill" x1="18%" y1="15%" x2="85%" y2="88%">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="52%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#E85D3F"/>
+    </linearGradient>
+    <filter id="sq-shadow" x="-10%" y="-8%" width="120%" height="122%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="20"/>
+      <feOffset dx="0" dy="18"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="0.28"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="leaf-shadow" x="-12%" y="-12%" width="124%" height="126%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dx="0" dy="12"/>
+      <feComponentTransfer>
+        <feFuncA type="linear" slope="0.22"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="sq-clip">
+      <rect x="72" y="72" width="880" height="880" rx="196" ry="196"/>
+    </clipPath>
+    <clipPath id="lesion-clip">
+      <circle cx="592" cy="432" r="88"/>
+    </clipPath>
+  </defs>
+
+  <!-- Apple HIG squircle base with ambient shadow -->
+  <g filter="url(#sq-shadow)">
+    <rect x="72" y="72" width="880" height="880" rx="196" ry="196" fill="url(#sq-bg)"/>
+  </g>
+
+  <!-- Subtle precision measurement grid inside squircle -->
+  <g clip-path="url(#sq-clip)" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="2">
+    <line x1="292" y1="72" x2="292" y2="952"/>
+    <line x1="512" y1="72" x2="512" y2="952"/>
+    <line x1="732" y1="72" x2="732" y2="952"/>
+    <line x1="72" y1="292" x2="952" y2="292"/>
+    <line x1="72" y1="512" x2="952" y2="512"/>
+    <line x1="72" y1="732" x2="952" y2="732"/>
+  </g>
+
+  <!-- Top-edge inner glass highlight -->
+  <rect x="74" y="74" width="876" height="876" rx="194" ry="194" fill="none" stroke="url(#sq-rim)" stroke-width="4"/>
+
+  <!-- Geometric leaf silhouette + veins -->
+  <g filter="url(#leaf-shadow)">
+    <!-- Petiole stem -->
+    <line x1="286" y1="738" x2="218" y2="806" stroke="#DCF5EA" stroke-width="30" stroke-linecap="round"/>
+    <!-- Leaf blade -->
+    <path d="M 276 748 C 232 528, 384 282, 756 268 C 742 640, 496 792, 276 748 Z" fill="url(#leaf-fill)"/>
+    <!-- Midrib & secondary vein cutouts (stopping cleanly below lesion reticle) -->
+    <g fill="none" stroke="#0C5942" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="278" y1="746" x2="494" y2="530" stroke-width="20"/>
+      <line x1="366" y1="658" x2="340" y2="544" stroke-width="14"/>
+      <line x1="366" y1="658" x2="480" y2="684" stroke-width="14"/>
+      <line x1="436" y1="588" x2="412" y2="486" stroke-width="13"/>
+      <line x1="436" y1="588" x2="538" y2="612" stroke-width="13"/>
+    </g>
+  </g>
+
+  <!-- Quantified amber-coral lesion zone -->
+  <circle cx="592" cy="432" r="97" fill="#0A4C38" fill-opacity="0.14"/>
+  <circle cx="592" cy="432" r="88" fill="url(#lesion-fill)" stroke="#FFFFFF" stroke-width="6"/>
+
+  <!-- 2x2 pixel-quantization grid inside lesion -->
+  <g clip-path="url(#lesion-clip)" stroke="#FFFFFF" stroke-opacity="0.48" stroke-width="3.5">
+    <line x1="592" y1="344" x2="592" y2="520"/>
+    <line x1="504" y1="432" x2="680" y2="432"/>
+    <line x1="548" y1="344" x2="548" y2="520" stroke-opacity="0.22"/>
+    <line x1="636" y1="344" x2="636" y2="520" stroke-opacity="0.22"/>
+    <line x1="504" y1="388" x2="680" y2="388" stroke-opacity="0.22"/>
+    <line x1="504" y1="476" x2="680" y2="476" stroke-opacity="0.22"/>
+  </g>
+
+  <!-- Precision measurement reticle corner brackets (high contrast on both leaf and emerald) -->
+  <g fill="none" stroke="#F97316" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Top-left -->
+    <path d="M 476 364 L 476 316 L 524 316"/>
+    <!-- Top-right -->
+    <path d="M 660 316 L 708 316 L 708 364"/>
+    <!-- Bottom-left -->
+    <path d="M 476 500 L 476 548 L 524 548"/>
+    <!-- Bottom-right -->
+    <path d="M 660 548 L 708 548 L 708 500"/>
+  </g>
+</svg>

@@ -1,17 +1,38 @@
-# LeAFtool-rs — Lesion Area Finding Workbench (Rust + Tauri v2)
-
-`LeAFtool-rs` 是植物叶片病斑图像分析工具 [LeAFtool](https://github.com/sravel/LeAFtool_R)（CIRAD-INRA）的 **Rust 核心引擎 + Tauri v2 桌面端重构版**：
-
-- **零运行环境依赖**：免装 R / Bioconductor / EBImage / Python，macOS & Windows 原生单包分发。
-- **严格数值对齐**：与原版 R（`EBImage 4.52.0` + `MASS` + `e1071`）在官方 `exemple` 4 张叶片样本、5 组测试场景下逐项定量对账（LDA / QDA / HSV / SVM 误差 `0.0000%`，Blur+Watershed 误差 `0.0616%`，$R^2 = 1.000000$）。
-- **数量级性能提升**：原生 Rust + `rayon` 共享内存多线程，端到端分析提速 **4×–20×**，且修复了原版 R 4.x 下 SVM 因子报错及 HSV+SVM 硬编码列名 Bug。
-- **60fps 实时 Canvas 交互编辑台**：取代原版 Shiny 每次点击重写硬盘 JPEG 的卡顿模式，支持平滑滚轮缩放、点击/框选切换、分屏原图对照、即时调色与撤销/重做（`⌘Z` / `⌘⇧Z` / `⌘S`）。
+<div align="center">
+  <img src="app/src-tauri/icons/folioquant-icon.svg" width="96" height="96" alt="FolioQuant Logo" />
+  <h1>FolioQuant</h1>
+  <p><strong>Quantitative Foliar Lesion Phenotyping Workbench — Rust + Tauri v2</strong></p>
+  <p>
+    <strong>English</strong> | <a href="README_ZH.md">简体中文</a>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/Core-Rust-0F6E51?style=flat-square" alt="Rust" />
+    <img src="https://img.shields.io/badge/Desktop-Tauri%20v2-0D5E45?style=flat-square" alt="Tauri v2" />
+    <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-2563EB?style=flat-square" alt="macOS & Windows" />
+    <img src="https://img.shields.io/badge/License-GPL--3.0-F97316?style=flat-square" alt="GPL-3.0" />
+  </p>
+</div>
 
 ---
 
-## R 原版 vs Rust 重构版定量对账（官方 `exemple` 4 张样本图）
+**FolioQuant** is a fast, standalone desktop and CLI workbench for quantitative plant foliar lesion phenotyping built with a **native Rust core engine + Tauri v2**, preserving strict numerical compatibility with the published algorithms of [LeAFtool](https://github.com/sravel/LeAFtool_R) (CIRAD-INRA):
 
-| 测试场景 | 叶片数 | 叶面积最大误差 | 病斑数差 | 病斑总面积误差 | 病斑占比绝对误差 | $R^2$ | R 耗时 (1T) | Rust 耗时 (1T / 4T) |
+- **Zero Runtime Dependencies**: Native single-bundle installers for macOS (`arm64`) and Windows (`x64`) — no R, Bioconductor, `EBImage`, or Python installation required.
+- **Strict Numerical Parity**: Verified against reference R (`EBImage 4.52.0` + `MASS` + `e1071`) across all 4 official `exemple` leaf scans and 5 test scenarios (`0.0000%` error on LDA / QDA / HSV / SVM; `0.0616%` on Blur + Watershed; $R^2 = 1.000000$).
+- **4×–20× Faster with Global Multi-Threading**: Native Rust + `rayon` shared-memory parallelism with an interactive global CPU thread slider across Sample Split, Training, Batch Analysis, Resize, and Split — while fixing R 4.x `e1071::svm` factor issues and HSV+SVM column-name bugs.
+- **Complete 5-Step Scientific Workflow (`01` → `05`)**:
+  1. **01 Sample Split**: Trim unusable scan borders (rulers, labels, dark scanner edges) and separate multi-sample scans into individual lossless PNG samples via **Freeform ROI** or live-preview **Visual Grid Split** (outer margins + cell inset + convert-to-editable-boxes + multi-threaded batch split). Lossless cropping keeps scanner DPI / `px/cm` unchanged and automatically links the output folder to Step 02 and Step 04.
+  2. **02 Training Patches**: Automatically loads Step 01's clean samples (or any raw photos); zoom up to 24× with pixel-sharp rendering to crop `background`, `limb` (healthy leaf), and `lesion` (with optional subclasses) directly into a ready-to-train directory.
+  3. **03 Model Training**: Train LDA, QDA, or vendored `LIBSVM` RBF-SVM classifiers in RGB or HSV color space with interactive LD scatter plots.
+  4. **04 Batch Analysis**: Automatically pre-fills both Step 03's trained model and Step 01's split sample directory; supports **$\text{cm}^2$ physical area calibration** (Scanner DPI + resize factor, custom `px/cm`, or interactive on-image Ruler Calibration) while preserving byte-compatible 6-column / 16-column R TSVs when uncalibrated.
+  5. **05 Edit Workbench**: 60fps HTML5 Canvas interactive verification replacing disk-rewriting Shiny loops — smooth wheel zoom, click/box toggle, side-by-side Original vs. Annotated split view, instant recoloring, live $\text{cm}^2$ metrics, and Undo/Redo (`⌘Z` / `⌘⇧Z` / `⌘S`).
+- **Bilingual Apple HIG Desktop UI**: Native light & dark themes with one-click **English / 中文** switching.
+
+---
+
+## R Reference vs. FolioQuant Rust Parity (Official `exemple` 4-Image Dataset)
+
+| Scenario | Leaves | Max Leaf Area Diff | Lesion Count Diff | Total Lesion Area Diff | Abs. Lesion % Diff | $R^2$ | R Time (1T) | Rust Time (1T / 4T) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `case1_lda_rgb_default` | 4 / 4 | **0.0000%** | 0 | **0.0000%** | **0.0000%** | 1.000000 | 21.33 s | 5.69 s / 4.31 s |
 | `case2_qda_rgb` | 4 / 4 | **0.0000%** | 0 | **0.0000%** | **0.0000%** | 1.000000 | 20.30 s | 5.67 s |
@@ -21,33 +42,42 @@
 
 ---
 
-## 仓库结构
+## Repository Structure
 
 ```text
-LeAFtool-rs/
+FolioQuant/
 ├── crates/
-│   ├── leaftool-core/   # 核心库：RGB/HSV、LDA/QDA/SVM(libsvm)、EBImage 形态学/分水岭/特征、开放编辑会话、Toolbox
-│   └── leaftool-cli/    # 命令行工具：leaftool train / analyse / resize / split
-├── app/                 # Tauri v2 + React 19 + TypeScript 桌面端（含 60fps Canvas Edit Workbench）
-├── scripts/             # R 金标准生成脚本与自动化数值对账脚本
-└── fixtures/exemple/    # 官方示例数据集（只读）
+│   ├── leaftool-core/   # Core engine: RGB/HSV, LDA/QDA/SVM (LIBSVM), EBImage morphology/watershed/features, sample & patch cropper, edit sessions, toolbox
+│   └── leaftool-cli/    # CLI binary: leaftool train / analyse / resize / split
+├── app/                 # Tauri v2 + React 19 + TypeScript desktop app (5-step Apple HIG workbench)
+├── scripts/             # R golden reference scripts & automated parity verifier
+└── fixtures/exemple/    # Official example dataset (read-only)
 ```
 
-## 快速构建与运行
+---
+
+## Build & Run
 
 ```bash
-# 1. 运行核心单元测试
-cargo test -p leaftool-core -p leaftool-cli
+git clone https://github.com/lixiang117423/FolioQuant.git
+cd FolioQuant
 
-# 2. 构建 CLI
+# 1. Run core unit tests
+cargo test --workspace
+
+# 2. Build CLI binary
 cargo build --release -p leaftool-cli
 ./target/release/leaftool --help
 
-# 3. 构建桌面应用（macOS .app/.dmg 或 Windows .exe/.msi）
+# 3. Build desktop installers (macOS FolioQuant.app / .dmg or Windows .exe / .msi)
 pnpm --dir app install
 pnpm --dir app tauri build
 ```
 
-## 许可证与致谢
+---
 
-本项目采用 **GNU General Public License v3.0 (GPL-3.0)**，详见 `LICENSE` 与 `THIRD-PARTY-NOTICES.md`。原始算法与桌面工作流致谢 CIRAD-INRA LeAFtool 作者（S. Ravel, F. Bonnot, E. Fournier, S. Ali）、Bioconductor `EBImage` 与 `LIBSVM`。
+## License & Upstream Attributions
+
+Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+
+We gratefully acknowledge the original **LeAFtool** authors at CIRAD-INRA (S. Ravel, F. Bonnot, E. Fournier, S. Ali), Bioconductor **`EBImage`**, and **`LIBSVM`** (C.-C. Chang & C.-J. Lin) for the foundational algorithms and open-source ecosystem.

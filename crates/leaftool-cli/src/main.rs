@@ -3,7 +3,9 @@ use clap::{Parser, Subcommand};
 use leaftool_core::classifier::ClassifierMethod;
 use leaftool_core::color::{ColorModel, PixelTransform};
 use leaftool_core::pipeline::{analyse_images, train_folder, AnalysisConfig, TrainingConfig};
-use leaftool_core::toolbox::{resize_image_directory, split_images, SplitConfig};
+use leaftool_core::toolbox::{
+    resize_image_directory_with_threads, split_images_with_threads, SplitConfig,
+};
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -31,6 +33,8 @@ enum Commands {
         model_out: Option<PathBuf>,
         #[arg(long)]
         seed: Option<u64>,
+        #[arg(long, default_value_t = 1)]
+        threads: usize,
     },
     /// Analyse leaf images using a trained .leaftool.json model
     Analyse {
@@ -72,6 +76,12 @@ enum Commands {
         out_position: String,
         #[arg(long, default_value_t = 1)]
         threads: usize,
+        /// Optional scale calibration in pixels per cm (appends cm² columns to TSV outputs)
+        #[arg(long)]
+        px_per_cm: Option<f64>,
+        /// Optional scanner DPI (converted to px_per_cm = dpi / 2.54 if --px-per-cm is unset)
+        #[arg(long)]
+        dpi: Option<f64>,
     },
     /// Batch resize images in a directory
     Resize {
@@ -79,6 +89,8 @@ enum Commands {
         input: PathBuf,
         #[arg(long, default_value_t = 2.0)]
         factor: f64,
+        #[arg(long, default_value_t = 0)]
+        threads: usize,
     },
     /// Batch split images in a directory into a grid
     Split {
@@ -98,6 +110,8 @@ enum Commands {
         margin_left: usize,
         #[arg(long, default_value = "bottum")]
         num_order: String,
+        #[arg(long, default_value_t = 0)]
+        threads: usize,
     },
 }
 
@@ -110,6 +124,7 @@ fn main() -> Result<()> {
             colormodel,
             model_out,
             seed,
+            threads,
         } => {
             let cfg = TrainingConfig {
                 path_training: input,
@@ -118,6 +133,7 @@ fn main() -> Result<()> {
                 transform: PixelTransform::None,
                 model_out,
                 seed,
+                parallel_threads: threads,
             };
             let res = train_folder(&cfg)?;
             println!("{}", serde_json::to_string_pretty(&res)?);
@@ -142,7 +158,10 @@ fn main() -> Result<()> {
             watershed_lesion_ext,
             out_position,
             threads,
+            px_per_cm,
+            dpi,
         } => {
+            let resolved_px_per_cm = px_per_cm.or_else(|| dpi.map(|d| d / 2.54));
             let cfg = AnalysisConfig {
                 model_path: model,
                 path_images: images,
@@ -164,12 +183,17 @@ fn main() -> Result<()> {
                 watershed_lesion_ext,
                 out_position,
                 parallel_threads: threads,
+                px_per_cm: resolved_px_per_cm,
             };
             let res = analyse_images(&cfg)?;
             println!("{}", serde_json::to_string_pretty(&res)?);
         }
-        Commands::Resize { input, factor } => {
-            let out = resize_image_directory(&input, factor)?;
+        Commands::Resize {
+            input,
+            factor,
+            threads,
+        } => {
+            let out = resize_image_directory_with_threads(&input, factor, threads)?;
             println!("Resized images written to: {}", out.display());
         }
         Commands::Split {
@@ -181,6 +205,7 @@ fn main() -> Result<()> {
             margin_bottom,
             margin_left,
             num_order,
+            threads,
         } => {
             let cfg = SplitConfig {
                 split_vertical: vertical,
@@ -191,7 +216,7 @@ fn main() -> Result<()> {
                 margin_left,
                 num_order,
             };
-            let out = split_images(&input, &cfg)?;
+            let out = split_images_with_threads(&input, &cfg, threads)?;
             println!("Split images written to: {}", out.display());
         }
     }

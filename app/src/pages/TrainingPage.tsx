@@ -1,5 +1,13 @@
-import React, { useState } from "react";
-import { ArrowRight, CheckCircle2, FolderOpen, Play, AlertCircle } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Cpu,
+  Crop,
+  FolderOpen,
+  Play,
+} from "lucide-react";
 import {
   inspectTrainingDir,
   pickFolder,
@@ -7,15 +15,30 @@ import {
   type TrainingFolderPreview,
   type TrainingResult,
 } from "../lib/tauri";
+import { useI18n } from "../lib/i18n";
 import { LdScatterPlot } from "../components/LdScatterPlot";
 
 interface Props {
+  initialTrainingDir: string;
+  workerThreads: number;
+  maxCores: number;
+  onWorkerThreadsChange: (n: number) => void;
+  onOpenCropper: (dir: string) => void;
   onModelTrained: (modelPath: string) => void;
   onGoToAnalysis: (modelPath: string) => void;
 }
 
-export const TrainingPage: React.FC<Props> = ({ onModelTrained, onGoToAnalysis }) => {
-  const [dirPath, setDirPath] = useState("");
+export const TrainingPage: React.FC<Props> = ({
+  initialTrainingDir,
+  workerThreads,
+  maxCores,
+  onWorkerThreadsChange,
+  onOpenCropper,
+  onModelTrained,
+  onGoToAnalysis,
+}) => {
+  const { t } = useI18n();
+  const [dirPath, setDirPath] = useState(initialTrainingDir);
   const [preview, setPreview] = useState<TrainingFolderPreview | null>(null);
   const [method, setMethod] = useState("lda");
   const [colormodel, setColormodel] = useState("rgb");
@@ -24,8 +47,20 @@ export const TrainingPage: React.FC<Props> = ({ onModelTrained, onGoToAnalysis }
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TrainingResult | null>(null);
 
+  useEffect(() => {
+    if (!initialTrainingDir) return;
+    setDirPath(initialTrainingDir);
+    setError(null);
+    inspectTrainingDir(initialTrainingDir)
+      .then(setPreview)
+      .catch((err) => {
+        setPreview(null);
+        setError(String(err));
+      });
+  }, [initialTrainingDir]);
+
   const handleBrowse = async () => {
-    const selected = await pickFolder("Select Training Folder (background / limb / lesion)");
+    const selected = await pickFolder(t("train.dirLabel"));
     if (!selected) return;
     setDirPath(selected);
     setError(null);
@@ -49,6 +84,7 @@ export const TrainingPage: React.FC<Props> = ({ onModelTrained, onGoToAnalysis }
         method,
         colormodel,
         seed: seed !== null && Number.isFinite(seed) ? Math.floor(seed) : null,
+        parallel_threads: workerThreads,
       });
       setResult(res);
       onModelTrained(res.model_path);
@@ -59,23 +95,26 @@ export const TrainingPage: React.FC<Props> = ({ onModelTrained, onGoToAnalysis }
     }
   };
 
+  const accuracy = result ? Math.max(0, 100 - result.error_rate_percent) : 0;
+
   return (
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Training</h1>
-          <p className="page-desc">
-            Train supervised pixel classifiers (LDA / QDA / SVM) from sampled background, limb, and lesion images.
-          </p>
+          <h1 className="page-title">{t("train.title")}</h1>
+          <p className="page-desc">{t("train.desc")}</p>
         </div>
+        <button className="btn" onClick={() => onOpenCropper(dirPath)}>
+          <Crop size={15} /> {t("train.openCropper")}
+        </button>
       </div>
 
       {error && <div className="alert-err">{error}</div>}
 
       <div className="card">
-        <div className="card-title">Training Dataset &amp; Model Configuration</div>
-        <div className="field" style={{ marginBottom: 12 }}>
-          <label>Training Directory (must contain background/, limb/, lesion/)</label>
+        <div className="card-title">{t("train.configTitle")}</div>
+        <div className="field" style={{ marginBottom: 14 }}>
+          <label>{t("train.dirLabel")}</label>
           <div className="path-row">
             <input
               type="text"
@@ -84,7 +123,7 @@ export const TrainingPage: React.FC<Props> = ({ onModelTrained, onGoToAnalysis }
               placeholder="/path/to/learning"
             />
             <button className="btn" onClick={handleBrowse}>
-              <FolderOpen size={15} /> Browse
+              <FolderOpen size={15} /> {t("common.browse")}
             </button>
           </div>
         </div>
@@ -93,9 +132,9 @@ export const TrainingPage: React.FC<Props> = ({ onModelTrained, onGoToAnalysis }
           <div
             style={{
               padding: "10px 12px",
-              borderRadius: 8,
+              borderRadius: "var(--radius-sm)",
               background: "var(--bg-subtle)",
-              marginBottom: 14,
+              marginBottom: 16,
               display: "flex",
               flexWrap: "wrap",
               gap: 8,
@@ -104,45 +143,68 @@ export const TrainingPage: React.FC<Props> = ({ onModelTrained, onGoToAnalysis }
           >
             {preview.valid ? (
               <span className="badge badge-ok">
-                <CheckCircle2 size={13} /> Valid ({preview.total_images} images)
+                <CheckCircle2 size={13} /> {t("train.validBadge", { n: preview.total_images })}
               </span>
             ) : (
               <span className="badge badge-err">
-                <AlertCircle size={13} /> Missing required subfolders or images
+                <AlertCircle size={13} /> {t("train.invalidBadge")}
               </span>
             )}
             {preview.subclasses.map((s) => (
-              <span key={s.subclass} className="badge" style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}>
+              <span
+                key={s.subclass}
+                className="badge"
+                style={{ background: "var(--bg-surface)", border: "1px solid var(--border)" }}
+              >
                 {s.subclass}: {s.image_count}
               </span>
             ))}
           </div>
         )}
 
-        <div className="grid-3" style={{ marginBottom: 14 }}>
+        <div className="grid-4" style={{ marginBottom: 16 }}>
           <div className="field">
-            <label>Classification Method</label>
+            <label>{t("train.method")}</label>
             <select value={method} onChange={(e) => setMethod(e.target.value)}>
-              <option value="lda">LDA — Linear Discriminant Analysis</option>
-              <option value="qda">QDA — Quadratic Discriminant Analysis</option>
-              <option value="svm">SVM — RBF Support Vector Machine (libsvm)</option>
+              <option value="lda">{t("train.method.lda")}</option>
+              <option value="qda">{t("train.method.qda")}</option>
+              <option value="svm">{t("train.method.svm")}</option>
             </select>
           </div>
           <div className="field">
-            <label>Color Space</label>
+            <label>{t("train.colorSpace")}</label>
             <select value={colormodel} onChange={(e) => setColormodel(e.target.value)}>
-              <option value="rgb">RGB (Red / Green / Blue)</option>
-              <option value="hsv">HSV (Hue / Saturation / Value)</option>
+              <option value="rgb">{t("train.color.rgb")}</option>
+              <option value="hsv">{t("train.color.hsv")}</option>
             </select>
           </div>
           <div className="field">
-            <label>Random Seed (50/50 CV split)</label>
+            <label>{t("train.seed")}</label>
             <input
               type="number"
               value={seedText}
               onChange={(e) => setSeedText(e.target.value)}
               placeholder="42"
             />
+          </div>
+          <div className="field">
+            <label>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                <Cpu size={13} /> {t("train.threads")}
+              </span>
+              <span className="field-hint">
+                {t("dock.threadsUnit", { n: workerThreads, max: maxCores })}
+              </span>
+            </label>
+            <div style={{ paddingTop: 9 }}>
+              <input
+                type="range"
+                min={1}
+                max={maxCores}
+                value={workerThreads}
+                onChange={(e) => onWorkerThreadsChange(Number(e.target.value))}
+              />
+            </div>
           </div>
         </div>
 
@@ -151,33 +213,49 @@ export const TrainingPage: React.FC<Props> = ({ onModelTrained, onGoToAnalysis }
           disabled={running || !dirPath || (preview !== null && !preview.valid)}
           onClick={handleRun}
         >
-          <Play size={15} /> {running ? "Training model..." : "Run Training"}
+          <Play size={15} /> {running ? t("train.running") : t("train.run")}
         </button>
       </div>
 
       {result && (
         <>
+          <div className="kpi-grid">
+            <div className="kpi-card">
+              <div className="kpi-label">{t("train.kpi.accuracy")}</div>
+              <div className="kpi-value accent">{accuracy.toFixed(2)}%</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">{t("train.kpi.errorRate")}</div>
+              <div className="kpi-value">{result.error_rate_percent.toFixed(2)}%</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">{t("train.kpi.pixels")}</div>
+              <div className="kpi-value">{result.total_pixels.toLocaleString()}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">{t("train.kpi.groups")}</div>
+              <div className="kpi-value">{result.groups.length}</div>
+            </div>
+          </div>
+
           <div className="card">
             <div className="card-title">
-              <span>Training Summary</span>
-              <div className="toolbar">
-                <span className="badge badge-ok">Error Rate: {result.error_rate_percent.toFixed(2)}%</span>
-                <button
-                  className="btn btn-primary btn-sm"
-                  onClick={() => onGoToAnalysis(result.model_path)}
-                >
-                  Use Model in Analysis <ArrowRight size={14} />
-                </button>
-              </div>
+              <span>{t("train.summaryTitle")}</span>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => onGoToAnalysis(result.model_path)}
+              >
+                {t("train.useInAnalysis")} <ArrowRight size={14} />
+              </button>
             </div>
-            <div style={{ marginBottom: 10, fontSize: 12.5 }}>
-              Model saved to: <span className="mono">{result.model_path}</span> ({result.total_pixels.toLocaleString()} pixels)
+            <div style={{ marginBottom: 12, fontSize: 12.5, color: "var(--text-secondary)" }}>
+              {t("train.modelSaved")} <span className="mono">{result.model_path}</span>
             </div>
             <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Truth \ Predict</th>
+                    <th>{t("train.truthPredict")}</th>
                     {result.groups.map((g) => (
                       <th key={g}>{g}</th>
                     ))}
@@ -206,7 +284,7 @@ export const TrainingPage: React.FC<Props> = ({ onModelTrained, onGoToAnalysis }
           </div>
 
           <div className="card">
-            <div className="card-title">Discriminant Space Projection</div>
+            <div className="card-title">{t("train.scatterTitle")}</div>
             <LdScatterPlot points={result.ld_points} groups={result.groups} />
           </div>
         </>

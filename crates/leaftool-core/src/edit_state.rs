@@ -22,6 +22,8 @@ pub struct EditSessionMeta {
     pub image_width: usize,
     pub image_height: usize,
     pub out_position: String,
+    #[serde(default)]
+    pub px_per_cm: Option<f64>,
     pub leaf_mask_file: String,
     pub leaves: Vec<EditLeafMaskMeta>,
 }
@@ -368,6 +370,7 @@ pub fn save_edit_sample(result_dir: &Path, req: &SaveEditRequest) -> Result<Save
     write_all_lesions_tsv(
         &result_dir.join(format!("{sample}_All_lesions.csv")),
         &req.lesion_rows,
+        meta.px_per_cm,
     )?;
 
     // 2. 重算并写回 <sample>_Merge_lesions.csv
@@ -375,6 +378,7 @@ pub fn save_edit_sample(result_dir: &Path, req: &SaveEditRequest) -> Result<Save
     write_merge_tsv(
         &result_dir.join(format!("{sample}_Merge_lesions.csv")),
         &leaf_summary,
+        meta.px_per_cm,
     )?;
 
     // 3. 重新合并目录下全部 *_Merge_lesions.csv -> merge_ResumeCount.csv
@@ -393,7 +397,11 @@ pub fn save_edit_sample(result_dir: &Path, req: &SaveEditRequest) -> Result<Save
     for mf in merge_files {
         batch_resume.extend(read_merge_tsv(&mf)?);
     }
-    write_merge_tsv(&result_dir.join("merge_ResumeCount.csv"), &batch_resume)?;
+    write_merge_tsv(
+        &result_dir.join("merge_ResumeCount.csv"),
+        &batch_resume,
+        meta.px_per_cm,
+    )?;
 
     // 4. 重绘 <sample>_lesion.jpeg 与 <sample>_both.jpeg
     let orig_img = load_original_rgb(result_dir, &meta)?;

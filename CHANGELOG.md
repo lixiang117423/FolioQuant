@@ -2,6 +2,38 @@
 
 All notable changes to `LeAFtool-rs` will be documented in this file.
 
+## [Unreleased] - 2026-12-18 07:50
+
+### Changed / Rebranded
+- **GitHub Repository & Bilingual Documentation**:
+  - Renamed GitHub repository to `lixiang117423/FolioQuant` (`https://github.com/lixiang117423/FolioQuant`).
+  - Added full bilingual READMEs: English [`README.md`](README.md) (default landing page) and Simplified Chinese [`README_ZH.md`](README_ZH.md), cross-linked with the `FolioQuant` vector logo header.
+- **Complete 5-Step Scientific Workflow (`01 Sample Split → 02 Training Patches → 03 Model Training → 04 Batch Analysis → 05 Edit Workbench`)**:
+  - Added **Step 01 Sample Split (`leaftool_core::crop::{export_sample_crops, export_grid_samples, compute_grid_boxes}` + `ExtractCanvas` + `ExtractPage`)**: supports both Freeform ROI extraction (custom sample names, 4-corner resize, multi-image batch lossless PNG export with race-free case-insensitive collision-free naming) and Visual Grid Split (outer margins Top/Right/Bottom/Left + cell inset + live canvas preview + convert-to-editable-boxes + multi-threaded batch split).
+  - Auto-linked Step 01's exported sample directory (`activeSampleDir`) downstream into **Step 02 Training Patches** (`initialSourceDir`) and **Step 04 Batch Analysis** (`initialImagesDir`), plus added "Use as Sample Dir" linkage in `ToolboxPage`.
+  - Added 3 unit tests (`test_export_sample_crops_lossless_and_collision_free`, `test_export_grid_samples_outer_margins_and_order`, `test_export_grid_samples_rejects_excessive_margins`).
+- **Rebranded Desktop Application to `FolioQuant`**:
+  - Updated Tauri product identity (`productName`: `FolioQuant`, `identifier`: `org.folioquant.desktop`, window title: `FolioQuant — Quantitative Foliar Lesion Workbench`), sidebar brand header (`BrandLogo` + `FolioQuant`), HTML title/favicon, CI artifact & release names (`folioquant-macos-arm64` / `folioquant-windows-x64`), `README.md`, and `THIRD-PARTY-NOTICES.md`.
+  - Replaced upstream icon with a custom Apple HIG geometric vector icon set (`app/src-tauri/icons/folioquant-icon.svg`, regenerated `icon.icns`, `icon.ico`, `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, and `app/public/favicon.svg`).
+  - Preserved Rust crates (`leaftool-core`, `leaftool-cli`), CLI binary (`leaftool`), `.leaftool.json` / `.leaftool-edit.json` format compatibility, and GPL-3.0 upstream attributions.
+
+### Added
+- **In-App Sample Cropper (`leaftool_core::crop` + `CropPage` + `CropCanvas`)**: lossless full-resolution PNG training patch extraction with automatic `background/` / `limb/` / `lesion/` directory creation, collision-free incremental naming, subclass hierarchy conflict guards, 24× pixel-sharp zoom, and one-click handoff to `TrainingPage`.
+- **Physical Area Calibration in cm² (`px_per_cm`)**:
+  - Added optional `px_per_cm` to `AnalysisConfig`, `EditSessionMeta`, `EditSamplePayload`, and CLI `--px-per-cm` / `--dpi`.
+  - Strictly preserves original 6-column / 16-column R-compatible TSVs when unset; appends `leaf.surface.cm2`, `lesion.surface.cm2`, and `lesion.perimeter.cm` when calibrated.
+  - Added **Scanner DPI** (with resize factor), custom `px/cm`, and interactive **RulerCalibrateModal** (measure a ruler directly on any sample image) in `AnalysisPage`, plus live `cm²` KPIs & table columns in `EditPage`.
+- **Unified Multi-Threading Control**:
+  - Added configurable `parallel_threads` to `TrainingConfig`, `resize_image_directory_with_threads`, `split_images_with_threads`, CLI flags, and a global synchronized CPU thread slider in the sidebar dock + Training / Analysis / Toolbox pages.
+- **Bilingual Chinese / English UI (`i18n.tsx`) & Apple HIG Visual Redesign (`tokens.css`)**:
+  - Added live `中文 / EN` segmented switcher (auto-detects locale, persisted in `localStorage`) covering all 5 pages, canvases, and dialogs.
+  - Redesigned the desktop UI with macOS vibrancy sidebar, numbered workflow steps (`01`–`04`), KPI metric tiles, segmented controls, custom sliders, collapsible advanced color settings, and refined light/dark surface hierarchy.
+
+### Verified
+- `cargo test --workspace`: 11/11 tests passing (0 warnings), including end-to-end crop -> PNG pixel parity -> `train_folder()`, subclass guard tests, and `cm²` TSV output & backwards-compatibility tests.
+- `pnpm --dir app exec tsc --noEmit && pnpm --dir app build`: 0 errors.
+- `cargo check --manifest-path app/src-tauri/Cargo.toml`: 0 warnings.
+
 ## [0.2.0] - 2026-12-17 23:28
 
 ### Added

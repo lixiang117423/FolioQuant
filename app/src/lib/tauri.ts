@@ -61,6 +61,7 @@ export interface AnalysisConfig {
   watershed_lesion_ext: number;
   out_position: string;
   parallel_threads: number;
+  px_per_cm: number | null;
 }
 
 export interface AnalysisProgress {
@@ -132,6 +133,7 @@ export interface EditSamplePayload {
   image_width: number;
   image_height: number;
   out_position: string;
+  px_per_cm: number | null;
   original_jpeg_b64: string;
   leaf_mask_b64: string;
   leaves: LeafMaskPayload[];
@@ -154,6 +156,50 @@ export interface SaveEditResponse {
   batch_resume: LeafSummaryRow[];
 }
 
+export type SuperClassName = "background" | "limb" | "lesion";
+
+export interface SourceImageEntry {
+  path: string;
+  file_name: string;
+  stem: string;
+}
+
+export interface SourceImagePayload {
+  path: string;
+  file_name: string;
+  stem: string;
+  width: number;
+  height: number;
+  preview_jpeg_b64: string;
+}
+
+export interface CropRegionSpec {
+  id: string;
+  source_path: string;
+  class: SuperClassName;
+  subclass?: string | null;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface SavedCropItem {
+  id: string;
+  saved_path: string;
+  class: SuperClassName;
+  subclass: string | null;
+  width: number;
+  height: number;
+  pixels: number;
+}
+
+export interface ExportCropsResult {
+  output_dir: string;
+  saved: SavedCropItem[];
+  folder_preview: TrainingFolderPreview;
+}
+
 export async function pickFolder(title: string): Promise<string | null> {
   const res = await open({ directory: true, multiple: false, title });
   return typeof res === "string" ? res : null;
@@ -164,9 +210,22 @@ export async function pickModelFile(title: string): Promise<string | null> {
     directory: false,
     multiple: false,
     title,
-    filters: [{ name: "LeAFtool Model", extensions: ["json"] }],
+    filters: [{ name: "FolioQuant / LeAFtool Model", extensions: ["json"] }],
   });
   return typeof res === "string" ? res : null;
+}
+
+export async function pickImageFiles(title: string): Promise<string[]> {
+  const res = await open({
+    directory: false,
+    multiple: true,
+    title,
+    filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png", "tif", "tiff"] }],
+  });
+  if (Array.isArray(res)) {
+    return res.filter((p): p is string => typeof p === "string");
+  }
+  return typeof res === "string" ? [res] : [];
 }
 
 export function getSystemInfo(): Promise<SystemInfo> {
@@ -182,6 +241,7 @@ export function runTraining(req: {
   method: string;
   colormodel: string;
   seed: number | null;
+  parallel_threads?: number;
 }): Promise<TrainingResult> {
   return invoke("run_training", { req });
 }
@@ -214,8 +274,80 @@ export function saveEditSample(
   return invoke("save_edit_sample_cmd", { resultDir, req });
 }
 
-export function runResize(inputDir: string, factor: number): Promise<string> {
-  return invoke("run_resize", { inputDir, factor });
+export function listSourceImages(dir: string): Promise<SourceImageEntry[]> {
+  return invoke("list_source_images_cmd", { dir });
+}
+
+export function loadSourceImage(path: string): Promise<SourceImagePayload> {
+  return invoke("load_source_image_cmd", { path });
+}
+
+export interface SampleCropSpec {
+  id: string;
+  source_path: string;
+  sample_name?: string | null;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface SavedSampleCropItem {
+  id: string;
+  source_path: string;
+  saved_path: string;
+  file_name: string;
+  width: number;
+  height: number;
+}
+
+export interface ExportSampleCropsResult {
+  output_dir: string;
+  saved: SavedSampleCropItem[];
+  total_images_in_dir: number;
+}
+
+export interface GridExtractConfig {
+  cols: number;
+  rows: number;
+  outer_top: number;
+  outer_right: number;
+  outer_bottom: number;
+  outer_left: number;
+  cell_padding: number;
+  num_order: "bottom" | "right";
+}
+
+export function exportTrainingCrops(
+  outputDir: string,
+  regions: CropRegionSpec[],
+): Promise<ExportCropsResult> {
+  return invoke("export_training_crops_cmd", { outputDir, regions });
+}
+
+export function exportSampleCrops(
+  outputDir: string,
+  regions: SampleCropSpec[],
+  parallelThreads?: number,
+): Promise<ExportSampleCropsResult> {
+  return invoke("export_sample_crops_cmd", { outputDir, regions, parallelThreads });
+}
+
+export function exportGridSamples(
+  sourcePaths: string[],
+  outputDir: string,
+  config: GridExtractConfig,
+  parallelThreads?: number,
+): Promise<ExportSampleCropsResult> {
+  return invoke("export_grid_samples_cmd", { sourcePaths, outputDir, config, parallelThreads });
+}
+
+export function runResize(
+  inputDir: string,
+  factor: number,
+  parallelThreads?: number,
+): Promise<string> {
+  return invoke("run_resize", { inputDir, factor, parallelThreads });
 }
 
 export function runSplit(req: {
@@ -227,8 +359,24 @@ export function runSplit(req: {
   margin_bottom: number;
   margin_left: number;
   num_order: string;
+  parallel_threads?: number;
 }): Promise<string> {
   return invoke("run_split", { req });
+}
+
+export function pxToCm2(pixels: number, pxPerCm: number | null | undefined): number | null {
+  if (!pxPerCm || !Number.isFinite(pxPerCm) || pxPerCm <= 0) return null;
+  return pixels / (pxPerCm * pxPerCm);
+}
+
+export function formatCm2(
+  pixels: number,
+  pxPerCm: number | null | undefined,
+  digits = 4,
+): string {
+  const val = pxToCm2(pixels, pxPerCm);
+  if (val === null) return "—";
+  return val.toFixed(digits);
 }
 
 export function decodeU32LeBase64(b64: string): Uint32Array {

@@ -1,5 +1,6 @@
 pub mod classifier;
 pub mod color;
+pub mod crop;
 pub mod edit_state;
 pub mod error;
 pub mod features;
@@ -248,5 +249,95 @@ mod tests {
         assert_eq!(s2[0].lesion_nb, 1);
         assert_eq!(s2[0].lesion_surface, 50);
         assert!((s2[0].pourcent_lesions - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_tsv_cm2_scale_and_backwards_compat() {
+        use crate::edit_state::{read_all_lesions_tsv, read_merge_tsv};
+        use crate::pipeline::{write_all_lesions_tsv, write_merge_tsv, LeafSummaryRow, LesionRow};
+        use std::path::PathBuf;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test_tmp")
+            .join(format!("tsv_cm2_{}_{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let merge_rows = vec![LeafSummaryRow {
+            image: "leafA".into(),
+            leaf_number: 1,
+            leaf_surface: 25000,
+            lesion_nb: 2,
+            lesion_surface: 5000,
+            pourcent_lesions: 20.0,
+        }];
+        let lesion_rows = vec![LesionRow {
+            image: "leafA".into(),
+            leaf_number: 1,
+            leaf_surface: 25000,
+            lesion_status: "keep".into(),
+            lesion_number: 1,
+            lesion_surface: 5000,
+            lesion_perimeter: 300,
+            lesion_radius_mean: 12.0,
+            lesion_radius_sd: 1.0,
+            lesion_radius_min: 10.0,
+            lesion_radius_max: 14.0,
+            m_cx: 50.0,
+            m_cy: 60.0,
+            m_majoraxis: 20.0,
+            m_eccentricity: 0.4,
+            m_theta: 0.1,
+        }];
+
+        // 无比例尺时严格保持原版 6 列与 16 列
+        let m_raw = dir.join("merge_raw.csv");
+        let a_raw = dir.join("all_raw.csv");
+        write_merge_tsv(&m_raw, &merge_rows, None).unwrap();
+        write_all_lesions_tsv(&a_raw, &lesion_rows, None).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&m_raw)
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap()
+                .split('\t')
+                .count(),
+            6
+        );
+        assert_eq!(
+            std::fs::read_to_string(&a_raw)
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap()
+                .split('\t')
+                .count(),
+            16
+        );
+
+        // 100 px/cm -> 10000 px/cm² -> leaf=2.5 cm², lesion=0.5 cm², perimeter=3.0 cm
+        let m_cm = dir.join("merge_cm2.csv");
+        let a_cm = dir.join("all_cm2.csv");
+        write_merge_tsv(&m_cm, &merge_rows, Some(100.0)).unwrap();
+        write_all_lesions_tsv(&a_cm, &lesion_rows, Some(100.0)).unwrap();
+
+        let m_text = std::fs::read_to_string(&m_cm).unwrap();
+        let m_lines: Vec<&str> = m_text.lines().collect();
+        assert_eq!(m_lines[0].split('\t').count(), 8);
+        assert!(m_lines[1].ends_with("\t2.500000\t0.500000"));
+
+        let a_text = std::fs::read_to_string(&a_cm).unwrap();
+        let a_lines: Vec<&str> = a_text.lines().collect();
+        assert_eq!(a_lines[0].split('\t').count(), 19);
+        assert!(a_lines[1].ends_with("\t2.500000\t0.500000\t3.000000"));
+
+        // 回读兼容
+        assert_eq!(read_merge_tsv(&m_cm).unwrap()[0].leaf_surface, 25000);
+        assert_eq!(read_all_lesions_tsv(&a_cm).unwrap()[0].lesion_surface, 5000);
     }
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { EditLeafMaskMeta, LesionRow } from "../lib/tauri";
+import { useI18n } from "../lib/i18n";
 
 export type InteractionMode = "click" | "box" | "pan";
 
@@ -65,6 +66,7 @@ export const LesionCanvas: React.FC<Props> = ({
   zoomCommand,
   onToggleLesions,
 }) => {
+  const { t } = useI18n();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const rightCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -526,10 +528,15 @@ export const LesionCanvas: React.FC<Props> = ({
       <div className="canvas-hud">
         {Math.round(scale * 100)}%
         {hoverInfo
-          ? `  |  Leaf #${hoverInfo.leaf_number} · Lesion #${hoverInfo.lesion_number} · Area ${hoverInfo.lesion_surface} px · Ecc ${hoverInfo.m_eccentricity.toFixed(3)} · [${hoverInfo.lesion_status.toUpperCase()}]`
+          ? `  |  ${t("edit.hud.lesion", {
+              leaf: hoverInfo.leaf_number,
+              id: hoverInfo.lesion_number,
+              area: hoverInfo.lesion_surface,
+              status: hoverInfo.lesion_status.toUpperCase(),
+            })}`
           : hoverImgPt
             ? `  |  (${Math.round(hoverImgPt.x)}, ${Math.round(hoverImgPt.y)})`
-            : "  |  Scroll to zoom · Alt+Drag to pan"}
+            : `  |  ${t("edit.hud.hint")}`}
       </div>
     </div>
   );

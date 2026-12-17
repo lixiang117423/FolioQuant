@@ -1,4 +1,4 @@
-name: Build LeAFtool-rs Desktop Installers
+name: Build FolioQuant Desktop Installers
 
 on:
   push:
@@ -15,11 +15,11 @@ jobs:
       matrix:
         include:
           - platform: macos-latest
-            artifact_name: leaftool-rs-macos-arm64
+            artifact_name: folioquant-macos-arm64
             tauri_args: "--target aarch64-apple-darwin"
             cargo_target_args: "--target aarch64-apple-darwin"
           - platform: windows-latest
-            artifact_name: leaftool-rs-windows-x64
+            artifact_name: folioquant-windows-x64
             tauri_args: ""
             cargo_target_args: ""
 
@@ -97,5 +97,5 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" release-artifacts/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "LeAFtool-rs ${GITHUB_REF_NAME}" \
+            --title "FolioQuant ${GITHUB_REF_NAME}" \
             --generate-notes

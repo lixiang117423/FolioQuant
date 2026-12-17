@@ -44,6 +44,15 @@ pub fn resize_bilinear(img: &RgbImageF64, new_w: usize, new_h: usize) -> RgbImag
 
 /// 批量按比例缩小目录内所有图像（与 `R/toolbox.R::resizeImageDirectory` 一致）
 pub fn resize_image_directory(path: &Path, factor: f64) -> Result<PathBuf> {
+    resize_image_directory_with_threads(path, factor, 0)
+}
+
+/// 支持自定义并发线程数的批量缩放（0 表示使用默认并行度，1 为单线程）
+pub fn resize_image_directory_with_threads(
+    path: &Path,
+    factor: f64,
+    parallel_threads: usize,
+) -> Result<PathBuf> {
     if !path.is_dir() {
         return Err(LeAFtoolError::InvalidParameter {
             param: "path".into(),
@@ -61,7 +70,7 @@ pub fn resize_image_directory(path: &Path, factor: f64) -> Result<PathBuf> {
     std::fs::create_dir_all(&new_path)?;
 
     let files = list_image_files(path)?;
-    files.par_iter().try_for_each(|file| -> Result<()> {
+    let work = |file: &PathBuf| -> Result<()> {
         let img = read_rgb_image(file)?;
         let new_w = ((img.width as f64) / factor).round().max(1.0) as usize;
         let new_h = ((img.height as f64) * (new_w as f64) / (img.width as f64))
@@ -73,7 +82,19 @@ pub fn resize_image_directory(path: &Path, factor: f64) -> Result<PathBuf> {
         let ext = file.extension().and_then(|s| s.to_str()).unwrap_or("jpg");
         let out_file = new_path.join(format!("{stem}{factor_str}.{ext}"));
         write_rgb_image(&resized, &out_file)
-    })?;
+    };
+
+    if parallel_threads == 1 {
+        files.iter().try_for_each(work)?;
+    } else if parallel_threads > 1 {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(parallel_threads)
+            .build()
+            .map_err(|e| LeAFtoolError::Analysis(format!("Failed to build thread pool: {e}")))?;
+        pool.install(|| files.par_iter().try_for_each(work))?;
+    } else {
+        files.par_iter().try_for_each(work)?;
+    }
 
     Ok(new_path)
 }
@@ -92,6 +113,15 @@ pub struct SplitConfig {
 
 /// 批量按网格切分目录内所有图像（与 `R/toolbox.R::splitImages` 一致）
 pub fn split_images(path: &Path, cfg: &SplitConfig) -> Result<PathBuf> {
+    split_images_with_threads(path, cfg, 0)
+}
+
+/// 支持自定义并发线程数的批量切分（0 表示使用默认并行度，1 为单线程）
+pub fn split_images_with_threads(
+    path: &Path,
+    cfg: &SplitConfig,
+    parallel_threads: usize,
+) -> Result<PathBuf> {
     if !path.is_dir() {
         return Err(LeAFtoolError::InvalidParameter {
             param: "path".into(),
@@ -120,7 +150,7 @@ pub fn split_images(path: &Path, cfg: &SplitConfig) -> Result<PathBuf> {
     std::fs::create_dir_all(&new_path)?;
 
     let files = list_image_files(path)?;
-    files.par_iter().try_for_each(|file| -> Result<()> {
+    let work = |file: &PathBuf| -> Result<()> {
         let img = read_rgb_image(file)?;
         let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or("image");
         let ext = file.extension().and_then(|s| s.to_str()).unwrap_or("jpg");
@@ -167,7 +197,19 @@ pub fn split_images(path: &Path, cfg: &SplitConfig) -> Result<PathBuf> {
             write_rgb_image(&sub, &out_file)?;
         }
         Ok(())
-    })?;
+    };
+
+    if parallel_threads == 1 {
+        files.iter().try_for_each(work)?;
+    } else if parallel_threads > 1 {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(parallel_threads)
+            .build()
+            .map_err(|e| LeAFtoolError::Analysis(format!("Failed to build thread pool: {e}")))?;
+        pool.install(|| files.par_iter().try_for_each(work))?;
+    } else {
+        files.par_iter().try_for_each(work)?;
+    }
 
     Ok(new_path)
 }

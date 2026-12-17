@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This project (`LeAFtool-rs`) is a clean-room Rust reimplementation and desktop upgrade
+This project (**FolioQuant**, repository `FolioQuant`) is a clean-room Rust reimplementation and desktop upgrade
 of the original **LeAFtool** (Lesion Area Finding tool) R package, preserving numerical
 compatibility with its published image analysis algorithms.
 

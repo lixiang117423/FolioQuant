@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import {
   decodeU32LeBase64,
+  formatCm2,
   listEditSamples,
   loadEditSample,
   pickFolder,
@@ -22,6 +23,7 @@ import {
   type LeafSummaryRow,
   type LesionRow,
 } from "../lib/tauri";
+import { useI18n } from "../lib/i18n";
 import {
   LesionCanvas,
   lesionKey,
@@ -43,12 +45,14 @@ function rgbAlphaToHex8(hex6: string, alpha01: number): string {
 }
 
 export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
+  const { t } = useI18n();
   const [resultDir, setResultDir] = useState(initialResultDir);
   const [samples, setSamples] = useState<string[]>([]);
   const [activeSample, setActiveSample] = useState("");
   const [loaded, setLoaded] = useState<EditSamplePayload | null>(null);
   const [leafMask, setLeafMask] = useState<Uint32Array>(new Uint32Array());
   const [decodedLeaves, setDecodedLeaves] = useState<DecodedLeafMask[]>([]);
+  const [scaleInput, setScaleInput] = useState("");
 
   // 编辑状态 + Undo / Redo 栈
   const [lesions, setLesions] = useState<LesionRow[]>([]);
@@ -66,7 +70,7 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
   const [lesionBorderAlpha, setLesionBorderAlpha] = useState(0.85);
   const [lesionBodyHex, setLesionBodyHex] = useState("#FE8E00");
   const [lesionBodyAlpha, setLesionBodyAlpha] = useState(0.0);
-  const [leafBorderHex, setLeafBorderHex] = useState("#14664B");
+  const [leafBorderHex, setLeafBorderHex] = useState("#0F6E51");
   const [leafBorderAlpha, setLeafBorderAlpha] = useState(0.0);
   const [zoomCmd, setZoomCmd] = useState<{ seq: number; kind: "in" | "out" | "fit" | "one" }>({
     seq: 0,
@@ -118,6 +122,7 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
       .then((payload) => {
         if (cancelled) return;
         setLoaded(payload);
+        setScaleInput(payload.px_per_cm ? String(Number(payload.px_per_cm.toFixed(4))) : "");
         setLeafMask(decodeU32LeBase64(payload.leaf_mask_b64));
         setDecodedLeaves(
           payload.leaves.map((lf) => ({
@@ -142,6 +147,11 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
       cancelled = true;
     };
   }, [resultDir, activeSample]);
+
+  const activePxPerCm = useMemo(() => {
+    const parsed = Number(scaleInput);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }, [scaleInput]);
 
   const applyLesionMutation = useCallback((mutator: (prev: LesionRow[]) => LesionRow[]) => {
     setLesions((prev) => {
@@ -222,7 +232,7 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
       });
       setBatchResume(res.batch_resume);
       setDirty(false);
-      setNotice("Saved TSV tables and updated annotated JPEG images.");
+      setNotice(t("edit.savedNotice", { sample: activeSample }));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -239,11 +249,13 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
     lesionBodyAlpha,
     leafBorderHex,
     leafBorderAlpha,
+    t,
   ]);
 
   // 键盘快捷键: Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, Cmd/Ctrl+S
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -257,7 +269,6 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
     return () => window.removeEventListener("keydown", onKey);
   }, [handleUndo, handleRedo, handleSave]);
 
-  // 实时计算每片叶的汇总表（0 延迟同步更新）
   const liveLeafSummary = useMemo(() => {
     const map = new Map<number, LeafSummaryRow>();
     for (const r of lesions) {
@@ -298,6 +309,15 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
     });
   }, [lesions, statusFilter, minAreaFilter, maxEccFilter]);
 
+  const totalLeafPx = useMemo(
+    () => liveLeafSummary.reduce((acc, r) => acc + r.leaf_surface, 0),
+    [liveLeafSummary],
+  );
+  const totalLesionPx = useMemo(
+    () => liveLeafSummary.reduce((acc, r) => acc + r.lesion_surface, 0),
+    [liveLeafSummary],
+  );
+  const meanSeverity = totalLeafPx > 0 ? (totalLesionPx / totalLeafPx) * 100 : 0;
   const keepCount = useMemo(
     () => lesions.filter((r) => r.lesion_number > 0 && r.lesion_status === "keep").length,
     [lesions],
@@ -311,50 +331,69 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
     <div>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Edit Workbench</h1>
-          <p className="page-desc">
-            Real-time 60fps HTML5 Canvas lesion curation with click/box toggle, instant color preview, and Undo/Redo.
-          </p>
+          <h1 className="page-title">{t("edit.title")}</h1>
+          <p className="page-desc">{t("edit.desc")}</p>
         </div>
         <div className="toolbar">
-          {dirty && <span className="badge badge-warn">Unsaved Changes</span>}
+          {dirty && <span className="badge badge-warn">{t("edit.unsaved")}</span>}
           <button
             className="btn btn-primary"
             disabled={!loaded || saving}
             onClick={handleSave}
           >
-            <Save size={15} /> {saving ? "Saving..." : "Save Changes (⌘S)"}
+            <Save size={15} /> {saving ? t("edit.saving") : `${t("edit.saveChanges")} (⌘S)`}
           </button>
         </div>
       </div>
 
       {error && <div className="alert-err">{error}</div>}
-      {notice && (
-        <div
-          style={{
-            padding: "8px 12px",
-            borderRadius: 6,
-            background: "var(--accent-soft)",
-            color: "var(--accent)",
-            marginBottom: 12,
-            fontSize: 12.5,
-          }}
-        >
-          {notice}
+      {notice && <div className="alert-ok">{notice}</div>}
+
+      {loaded && (
+        <div className="kpi-grid">
+          <div className="kpi-card">
+            <div className="kpi-label">{t("edit.kpi.leafArea")}</div>
+            <div className="kpi-value">
+              {activePxPerCm
+                ? `${formatCm2(totalLeafPx, activePxPerCm, 3)} cm²`
+                : `${totalLeafPx.toLocaleString()} px`}
+            </div>
+            {activePxPerCm && <div className="kpi-sub">{totalLeafPx.toLocaleString()} px</div>}
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">{t("edit.kpi.lesionArea")}</div>
+            <div className="kpi-value accent">
+              {activePxPerCm
+                ? `${formatCm2(totalLesionPx, activePxPerCm, 4)} cm²`
+                : `${totalLesionPx.toLocaleString()} px`}
+            </div>
+            {activePxPerCm && <div className="kpi-sub">{totalLesionPx.toLocaleString()} px</div>}
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">{t("edit.kpi.severity")}</div>
+            <div className="kpi-value">{meanSeverity.toFixed(3)}%</div>
+          </div>
+          <div className="kpi-card">
+            <div className="kpi-label">{t("edit.kpi.lesionCount")}</div>
+            <div className="kpi-value">{keepCount}</div>
+            <div className="kpi-sub">
+              {keepCount} keep / {removeCount} remove
+            </div>
+          </div>
         </div>
       )}
 
       <div className="card">
-        <div className="toolbar" style={{ justifyContent: "space-between", marginBottom: 10 }}>
+        <div className="toolbar" style={{ justifyContent: "space-between", marginBottom: 12 }}>
           <div className="toolbar" style={{ flex: 1 }}>
             <button
               className="btn btn-sm"
               onClick={async () => {
-                const p = await pickFolder("Select Analysis Results Folder");
+                const p = await pickFolder(t("edit.openDir"));
                 if (p) openDir(p);
               }}
             >
-              <FolderOpen size={14} /> Open Results Folder
+              <FolderOpen size={14} /> {t("edit.openDir")}
             </button>
             <select
               style={{ maxWidth: 220 }}
@@ -363,7 +402,7 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
               disabled={samples.length === 0}
             >
               {samples.length === 0 ? (
-                <option value="">No editable samples found</option>
+                <option value="">—</option>
               ) : (
                 samples.map((s) => (
                   <option key={s} value={s}>
@@ -372,66 +411,69 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
                 ))
               )}
             </select>
-            {loaded && (
-              <>
-                <span className="badge badge-ok">Keep: {keepCount}</span>
-                <span className="badge badge-err">Removed: {removeCount}</span>
-              </>
-            )}
+            <div className="toolbar" style={{ gap: 6 }}>
+              <label style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                {t("edit.displayScale")}:
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                style={{ width: 96, padding: "5px 8px", fontSize: 12 }}
+                value={scaleInput}
+                onChange={(e) => setScaleInput(e.target.value)}
+                placeholder="px/cm"
+              />
+            </div>
           </div>
 
           <div className="toolbar">
-            <button
-              className={`btn btn-sm ${mode === "click" ? "btn-active" : ""}`}
-              onClick={() => setMode("click")}
-              title="Click a lesion to toggle Keep/Remove"
-            >
-              <MousePointerClick size={14} /> Click
-            </button>
-            <button
-              className={`btn btn-sm ${mode === "box" ? "btn-active" : ""}`}
-              onClick={() => setMode("box")}
-              title="Drag rectangle to toggle lesions inside"
-            >
-              <SquareDashedMousePointer size={14} /> Box
-            </button>
-            <button
-              className={`btn btn-sm ${mode === "pan" ? "btn-active" : ""}`}
-              onClick={() => setMode("pan")}
-              title="Drag to pan canvas"
-            >
-              <Hand size={14} /> Pan
-            </button>
+            <div className="segmented">
+              <button
+                className={`segmented-btn ${mode === "click" ? "active" : ""}`}
+                onClick={() => setMode("click")}
+              >
+                <MousePointerClick size={13} /> {t("edit.tool.click")}
+              </button>
+              <button
+                className={`segmented-btn ${mode === "box" ? "active" : ""}`}
+                onClick={() => setMode("box")}
+              >
+                <SquareDashedMousePointer size={13} /> {t("edit.tool.box")}
+              </button>
+              <button
+                className={`segmented-btn ${mode === "pan" ? "active" : ""}`}
+                onClick={() => setMode("pan")}
+              >
+                <Hand size={13} /> {t("edit.tool.pan")}
+              </button>
+            </div>
 
             <div className="divider-v" />
 
             <button
               className="btn btn-sm"
               onClick={() => setZoomCmd((z) => ({ seq: z.seq + 1, kind: "out" }))}
-              title="Zoom Out"
             >
               <ZoomOut size={14} />
             </button>
             <button
               className="btn btn-sm"
               onClick={() => setZoomCmd((z) => ({ seq: z.seq + 1, kind: "fit" }))}
-              title="Fit to View"
             >
-              <Maximize2 size={14} /> Fit
+              <Maximize2 size={14} /> {t("common.fit")}
             </button>
             <button
               className="btn btn-sm"
               onClick={() => setZoomCmd((z) => ({ seq: z.seq + 1, kind: "in" }))}
-              title="Zoom In"
             >
               <ZoomIn size={14} />
             </button>
             <button
               className={`btn btn-sm ${splitView ? "btn-active" : ""}`}
               onClick={() => setSplitView((v) => !v)}
-              title="Toggle Side-by-Side Original vs Annotated"
             >
-              <Columns2 size={14} /> Split
+              <Columns2 size={14} /> {t("edit.split")}
             </button>
 
             <div className="divider-v" />
@@ -440,7 +482,7 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
               className="btn btn-sm"
               disabled={undoStack.length === 0}
               onClick={handleUndo}
-              title="Undo (Cmd+Z)"
+              title={t("common.undo")}
             >
               <Undo2 size={14} /> ({undoStack.length})
             </button>
@@ -448,29 +490,29 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
               className="btn btn-sm"
               disabled={redoStack.length === 0}
               onClick={handleRedo}
-              title="Redo (Cmd+Shift+Z)"
+              title={t("common.redo")}
             >
               <Redo2 size={14} />
             </button>
           </div>
         </div>
 
-        <div className="toolbar" style={{ fontSize: 12, marginBottom: 10 }}>
-          <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <div className="toolbar" style={{ fontSize: 12, marginBottom: 12 }}>
+          <label className="check-label">
             <input type="checkbox" checked={showIds} onChange={(e) => setShowIds(e.target.checked)} />
-            Show IDs
+            {t("edit.showIds")}
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <label className="check-label">
             <input
               type="checkbox"
               checked={hideRemoved}
               onChange={(e) => setHideRemoved(e.target.checked)}
             />
-            Hide Removed
+            {t("edit.hideRemoved")}
           </label>
           <div className="divider-v" />
-          <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            Lesion Border
+          <label className="check-label">
+            {t("edit.lesionBorder")}
             <input
               type="color"
               value={lesionBorderHex}
@@ -486,8 +528,8 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
               onChange={(e) => setLesionBorderAlpha(Number(e.target.value))}
             />
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            Lesion Fill
+          <label className="check-label">
+            {t("edit.lesionFill")}
             <input
               type="color"
               value={lesionBodyHex}
@@ -503,8 +545,8 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
               onChange={(e) => setLesionBodyAlpha(Number(e.target.value))}
             />
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            Leaf Border
+          <label className="check-label">
+            {t("edit.leafBorder")}
             <input
               type="color"
               value={leafBorderHex}
@@ -523,8 +565,14 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
         </div>
 
         {loading && (
-          <div style={{ padding: 40, textAlign: "center", color: "var(--text-muted)" }}>
-            Loading lossless masks and image...
+          <div style={{ padding: 48, textAlign: "center", color: "var(--text-muted)" }}>
+            {t("edit.loadingMasks")}
+          </div>
+        )}
+
+        {!loading && !loaded && (
+          <div style={{ padding: 48, textAlign: "center", color: "var(--text-muted)" }}>
+            {t("edit.emptyHint")}
           </div>
         )}
 
@@ -557,20 +605,20 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
         <>
           <div className="card">
             <div className="card-title">
-              <span>All Lesions ({filteredLesions.length} shown)</span>
+              <span>{t("edit.allLesionsTitle", { n: filteredLesions.length })}</span>
               <div className="toolbar">
                 <select
-                  style={{ width: 110 }}
+                  style={{ width: 118 }}
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as "all" | "keep" | "remove")}
                 >
-                  <option value="all">All Status</option>
-                  <option value="keep">Keep Only</option>
-                  <option value="remove">Removed Only</option>
+                  <option value="all">{t("edit.filter.all")}</option>
+                  <option value="keep">{t("edit.filter.keep")}</option>
+                  <option value="remove">{t("edit.filter.remove")}</option>
                 </select>
                 <input
                   type="number"
-                  placeholder="Min Area"
+                  placeholder={t("edit.filter.minArea")}
                   style={{ width: 96 }}
                   value={minAreaFilter}
                   onChange={(e) => setMinAreaFilter(e.target.value)}
@@ -578,8 +626,8 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
                 <input
                   type="number"
                   step="0.01"
-                  placeholder="Max Ecc"
-                  style={{ width: 92 }}
+                  placeholder={t("edit.filter.maxEcc")}
+                  style={{ width: 96 }}
                   value={maxEccFilter}
                   onChange={(e) => setMaxEccFilter(e.target.value)}
                 />
@@ -588,14 +636,14 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
                   disabled={selectedKeys.size === 0}
                   onClick={() => handleSetStatus(selectedKeys, "remove")}
                 >
-                  Remove Selected
+                  {t("edit.removeSelected")}
                 </button>
                 <button
                   className="btn btn-sm"
                   disabled={selectedKeys.size === 0}
                   onClick={() => handleSetStatus(selectedKeys, "keep")}
                 >
-                  Keep Selected
+                  {t("edit.keepSelected")}
                 </button>
                 <button
                   className="btn btn-sm"
@@ -615,7 +663,7 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
                     if (outside.size > 0) handleSetStatus(outside, "remove");
                   }}
                 >
-                  Remove Filtered Out
+                  {t("edit.removeFiltered")}
                 </button>
                 <button
                   className="btn btn-sm"
@@ -630,7 +678,7 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
                     )
                   }
                 >
-                  Keep All
+                  {t("edit.keepAll")}
                 </button>
                 <button
                   className="btn btn-sm btn-danger"
@@ -645,7 +693,7 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
                     )
                   }
                 >
-                  Remove All
+                  {t("edit.removeAll")}
                 </button>
               </div>
             </div>
@@ -654,15 +702,16 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Leaf</th>
-                    <th>Lesion #</th>
-                    <th>Status</th>
-                    <th>Area (px)</th>
-                    <th>Perimeter</th>
-                    <th>Radius Mean</th>
+                    <th>{t("edit.col.leaf")}</th>
+                    <th>{t("edit.col.lesionNo")}</th>
+                    <th>{t("edit.col.status")}</th>
+                    <th>{t("edit.col.areaPx")}</th>
+                    {activePxPerCm && <th>{t("edit.col.areaCm2")}</th>}
+                    <th>{t("edit.col.perimeter")}</th>
+                    <th>{t("edit.col.radius")}</th>
                     <th>Cx</th>
                     <th>Cy</th>
-                    <th>Eccentricity</th>
+                    <th>{t("edit.col.ecc")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -693,6 +742,7 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
                           </span>
                         </td>
                         <td>{r.lesion_surface}</td>
+                        {activePxPerCm && <td>{formatCm2(r.lesion_surface, activePxPerCm, 4)}</td>}
                         <td>{r.lesion_perimeter}</td>
                         <td>{r.lesion_radius_mean.toFixed(2)}</td>
                         <td>{r.m_cx.toFixed(1)}</td>
@@ -708,17 +758,19 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
 
           <div className="grid-2">
             <div className="card">
-              <div className="card-title">Current Sample Leaf Summary (Live)</div>
+              <div className="card-title">{t("edit.currentSummary")}</div>
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Image</th>
-                      <th>Leaf</th>
-                      <th>Leaf Area</th>
-                      <th>Lesions</th>
-                      <th>Lesion Area</th>
-                      <th>Lesion %</th>
+                      <th>{t("edit.col.image")}</th>
+                      <th>{t("edit.col.leaf")}</th>
+                      <th>{t("edit.col.leafAreaPx")}</th>
+                      {activePxPerCm && <th>{t("edit.col.leafAreaCm2")}</th>}
+                      <th>{t("edit.col.lesionNb")}</th>
+                      <th>{t("edit.col.lesionAreaPx")}</th>
+                      {activePxPerCm && <th>{t("edit.col.lesionAreaCm2")}</th>}
+                      <th>{t("edit.col.lesionPct")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -727,8 +779,10 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
                         <td className="mono">{r.image}</td>
                         <td>{r.leaf_number}</td>
                         <td>{r.leaf_surface}</td>
+                        {activePxPerCm && <td>{formatCm2(r.leaf_surface, activePxPerCm, 3)}</td>}
                         <td>{r.lesion_nb}</td>
                         <td>{r.lesion_surface}</td>
+                        {activePxPerCm && <td>{formatCm2(r.lesion_surface, activePxPerCm, 4)}</td>}
                         <td>{r.pourcent_lesions.toFixed(3)}%</td>
                       </tr>
                     ))}
@@ -738,17 +792,19 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
             </div>
 
             <div className="card">
-              <div className="card-title">All Samples Resume (merge_ResumeCount.csv)</div>
+              <div className="card-title">{t("edit.batchResume")}</div>
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Image</th>
-                      <th>Leaf</th>
-                      <th>Leaf Area</th>
-                      <th>Lesions</th>
-                      <th>Lesion Area</th>
-                      <th>Lesion %</th>
+                      <th>{t("edit.col.image")}</th>
+                      <th>{t("edit.col.leaf")}</th>
+                      <th>{t("edit.col.leafAreaPx")}</th>
+                      {activePxPerCm && <th>{t("edit.col.leafAreaCm2")}</th>}
+                      <th>{t("edit.col.lesionNb")}</th>
+                      <th>{t("edit.col.lesionAreaPx")}</th>
+                      {activePxPerCm && <th>{t("edit.col.lesionAreaCm2")}</th>}
+                      <th>{t("edit.col.lesionPct")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -757,8 +813,10 @@ export const EditPage: React.FC<Props> = ({ initialResultDir }) => {
                         <td className="mono">{r.image}</td>
                         <td>{r.leaf_number}</td>
                         <td>{r.leaf_surface}</td>
+                        {activePxPerCm && <td>{formatCm2(r.leaf_surface, activePxPerCm, 3)}</td>}
                         <td>{r.lesion_nb}</td>
                         <td>{r.lesion_surface}</td>
+                        {activePxPerCm && <td>{formatCm2(r.lesion_surface, activePxPerCm, 4)}</td>}
                         <td>{r.pourcent_lesions.toFixed(3)}%</td>
                       </tr>
                     ))}
