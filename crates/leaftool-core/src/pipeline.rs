@@ -36,12 +36,22 @@ pub struct TrainingConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LdScatterPoint {
+    pub ld1: f64,
+    pub ld2: f64,
+    pub ld3: Option<f64>,
+    pub group: String,
+    pub class: SuperClass,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrainingResult {
     pub model_path: PathBuf,
     pub groups: Vec<String>,
     pub confusion_matrix: Vec<Vec<usize>>,
     pub error_rate_percent: f64,
     pub total_pixels: usize,
+    pub ld_points: Vec<LdScatterPoint>,
 }
 
 fn discover_subclasses(parent: &Path, super_name: &str) -> Result<Vec<String>> {
@@ -237,12 +247,34 @@ pub fn train_folder(cfg: &TrainingConfig) -> Result<TrainingResult> {
     let json = serde_json::to_string_pretty(&model)?;
     std::fs::write(&model_path, json)?;
 
+    // 按类别分层抽样最多 ~3000 点用于前端交互式 LD 散点图展示
+    let max_per_class = (3000 / num_classes.max(1)).max(100);
+    let mut by_class: Vec<Vec<usize>> = vec![Vec::new(); num_classes];
+    for (idx, &cls) in labels.iter().enumerate() {
+        by_class[cls].push(idx);
+    }
+    let mut ld_points = Vec::new();
+    for (cls, idxs) in by_class.iter().enumerate() {
+        let step = (idxs.len() / max_per_class).max(1);
+        for &i in idxs.iter().step_by(step).take(max_per_class) {
+            let proj = model.lda_viz.project(features[i]);
+            ld_points.push(LdScatterPoint {
+                ld1: *proj.first().unwrap_or(&0.0),
+                ld2: *proj.get(1).unwrap_or(&0.0),
+                ld3: proj.get(2).copied(),
+                group: groups[cls].clone(),
+                class: model.classes[cls].class,
+            });
+        }
+    }
+
     Ok(TrainingResult {
         model_path,
         groups,
         confusion_matrix: conf,
         error_rate_percent,
         total_pixels: n,
+        ld_points,
     })
 }
 
@@ -350,8 +382,26 @@ fn adjust_odd(v: usize) -> usize {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AnalysisProgress {
+    pub completed: usize,
+    pub total: usize,
+    pub current_sample: String,
+}
+
 /// 批量分析图像目录（与 `R/analysis_functions_v6.r::analyseImages()` 逐步骤对齐）
 pub fn analyse_images(cfg: &AnalysisConfig) -> Result<AnalysisBatchResult> {
+    analyse_images_with_progress(cfg, |_| {})
+}
+
+/// 带实时进度回调的批量分析（供桌面端发射进度事件）
+pub fn analyse_images_with_progress<F>(
+    cfg: &AnalysisConfig,
+    on_progress: F,
+) -> Result<AnalysisBatchResult>
+where
+    F: Fn(AnalysisProgress) + Send + Sync,
+{
     if !cfg.model_path.is_file() {
         return Err(LeAFtoolError::Analysis(format!(
             "Model file '{}' not found",
@@ -416,8 +466,10 @@ pub fn analyse_images(cfg: &AnalysisConfig) -> Result<AnalysisBatchResult> {
     );
     std::fs::write(cfg.path_result.join("LeAFtool-parameters-input.txt"), param_txt)?;
 
+    let total = image_paths.len();
+    let done_counter = std::sync::atomic::AtomicUsize::new(0);
     let run_one = |img_path: &PathBuf| -> Result<(SampleStatus, Vec<LeafSummaryRow>)> {
-        analyse_single_image(
+        let res = analyse_single_image(
             img_path,
             &model,
             cfg,
@@ -430,7 +482,14 @@ pub fn analyse_images(cfg: &AnalysisConfig) -> Result<AnalysisBatchResult> {
             lesion_bodies_col,
             leaf_border_col,
             leaf_bodies_col,
-        )
+        )?;
+        let done = done_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        on_progress(AnalysisProgress {
+            completed: done,
+            total,
+            current_sample: res.0.leaf_name.clone(),
+        });
+        Ok(res)
     };
 
     let per_image: Vec<Result<(SampleStatus, Vec<LeafSummaryRow>)>> = if cfg.parallel_threads <= 1 {
@@ -790,6 +849,11 @@ fn analyse_single_image(
     let edit_meta = EditSessionMeta {
         schema_version: 1,
         sample_name: stem.clone(),
+        original_image_path: img_path
+            .canonicalize()
+            .unwrap_or_else(|_| img_path.to_path_buf())
+            .to_string_lossy()
+            .into_owned(),
         image_width: w,
         image_height: h,
         out_position: cfg.out_position.clone(),
@@ -835,7 +899,7 @@ fn analyse_single_image(
     ))
 }
 
-fn write_all_lesions_tsv(path: &Path, rows: &[LesionRow]) -> Result<()> {
+pub(crate) fn write_all_lesions_tsv(path: &Path, rows: &[LesionRow]) -> Result<()> {
     let mut f = File::create(path)?;
     writeln!(
         f,
@@ -866,7 +930,7 @@ fn write_all_lesions_tsv(path: &Path, rows: &[LesionRow]) -> Result<()> {
     Ok(())
 }
 
-fn write_merge_tsv(path: &Path, rows: &[LeafSummaryRow]) -> Result<()> {
+pub(crate) fn write_merge_tsv(path: &Path, rows: &[LeafSummaryRow]) -> Result<()> {
     let mut f = File::create(path)?;
     writeln!(
         f,

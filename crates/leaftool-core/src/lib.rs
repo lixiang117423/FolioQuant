@@ -193,4 +193,60 @@ mod tests {
         assert_eq!(svm.predict_one([0.1, 0.7, 0.1]), 1);
         assert_eq!(svm.predict_one([0.8, 0.2, 0.1]), 2);
     }
+
+    #[test]
+    fn test_edit_session_summarize_and_toggle() {
+        use crate::edit_state::summarize_lesions_by_leaf;
+        use crate::pipeline::LesionRow;
+
+        let mut rows = vec![
+            LesionRow {
+                image: "IMG_1".into(),
+                leaf_number: 1,
+                leaf_surface: 1000,
+                lesion_status: "keep".into(),
+                lesion_number: 1,
+                lesion_surface: 100,
+                lesion_perimeter: 40,
+                lesion_radius_mean: 5.0,
+                lesion_radius_sd: 0.5,
+                lesion_radius_min: 4.0,
+                lesion_radius_max: 6.0,
+                m_cx: 50.0,
+                m_cy: 50.0,
+                m_majoraxis: 10.0,
+                m_eccentricity: 0.3,
+                m_theta: 0.0,
+            },
+            LesionRow {
+                image: "IMG_1".into(),
+                leaf_number: 1,
+                leaf_surface: 1000,
+                lesion_status: "keep".into(),
+                lesion_number: 2,
+                lesion_surface: 50,
+                lesion_perimeter: 25,
+                lesion_radius_mean: 3.0,
+                lesion_radius_sd: 0.2,
+                lesion_radius_min: 2.5,
+                lesion_radius_max: 3.5,
+                m_cx: 80.0,
+                m_cy: 80.0,
+                m_majoraxis: 6.0,
+                m_eccentricity: 0.2,
+                m_theta: 0.0,
+            },
+        ];
+        let s1 = summarize_lesions_by_leaf(&rows);
+        assert_eq!(s1.len(), 1);
+        assert_eq!(s1[0].lesion_nb, 2);
+        assert_eq!(s1[0].lesion_surface, 150);
+        assert!((s1[0].pourcent_lesions - 15.0).abs() < 1e-9);
+
+        rows[0].lesion_status = "remove".into();
+        let s2 = summarize_lesions_by_leaf(&rows);
+        assert_eq!(s2[0].lesion_nb, 1);
+        assert_eq!(s2[0].lesion_surface, 50);
+        assert!((s2[0].pourcent_lesions - 5.0).abs() < 1e-9);
+    }
 }

@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/leaftool-core",
     "crates/leaftool-cli",
+    "app/src-tauri",
 ]
 
 [workspace.package]

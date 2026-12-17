@@ -2,6 +2,23 @@
 
 All notable changes to `LeAFtool-rs` will be documented in this file.
 
+## [0.2.0] - 2026-12-17 23:28
+
+### Added
+- Extended `leaftool-core` with GUI & real-time Edit APIs: `inspect_training_folder`, `list_edit_samples`, `load_edit_sample`, `save_edit_sample`, `analyse_images_with_progress`, and stratified `ld_points` in `TrainingResult`.
+- Built Tauri v2 + React 19 + TypeScript desktop application (`app/` & `app/src-tauri/`):
+  - Apple HIG-inspired light/dark scientific workbench (`TrainingPage`, `AnalysisPage`, `EditPage`, `ToolboxPage`).
+  - Interactive SVG `LdScatterPlot` (`LD1-LD2` / `LD1-LD3` / `LD2-LD3`).
+  - 60fps HTML5 Canvas `LesionCanvas` Edit Workbench with wheel zoom, pan, side-by-side Original vs Annotated split view, pixel-level click & box-select toggle, instant client-side RGBA recoloring, live summary tables, and Undo/Redo (`Cmd+Z` / `Cmd+Shift+Z` / `Cmd+S`).
+- Added GitHub Actions workflow `.github/workflows/build-desktop.yml` for cross-platform macOS arm64 & Windows x64 Tauri v2 builds.
+- Added `README.md` documenting architecture, parity benchmark table, and build commands.
+
+### Verified
+- `cargo test --workspace`: 8/8 tests passing (0 warnings).
+- `pnpm --dir app exec tsc --noEmit && pnpm --dir app build`: 0 errors.
+- `pnpm --dir app tauri build`: produced native macOS `LeAFtool.app` (13.57 MiB) and `LeAFtool_0.1.0_aarch64.dmg` (4.92 MiB).
+- Re-ran `scripts/verify_parity.py`: all 5 golden cases passed strict R parity with zero regressions.
+
 ## [0.1.0] - 2026-12-17 23:15
 
 ### Added
