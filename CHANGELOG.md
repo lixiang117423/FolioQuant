@@ -2,7 +2,12 @@
 
 All notable changes to `LeAFtool-rs` will be documented in this file.
 
-## [Unreleased] - 2026-12-18 07:50
+## [1.0.0] - 2026-12-18 11:59
+
+### Fixed
+- **Step 01 Sample Split Canvas & High-Res Preview Stability**:
+  - Defined missing `.crop-stage`, `.crop-inspector`, `.crop-filmstrip`, `.crop-hud-pill`, `.kpi-tile`, and `.badge-info` layout styles in `app/src/styles/tokens.css`, and isolated `ExtractCanvas` sizing with `position: absolute; inset: 0` plus `ResizeObserver` initial `fitView()` trigger so Step 01 Sample Split renders reliably on first load.
+  - Capped Step 01 / Step 02 preview JPEG encoding long edge to `2400 px` in `crates/leaftool-core/src/crop.rs` while preserving full-resolution coordinates and lossless PNG exports, preventing WebKit canvas memory issues on 30MP+ DSLR scans.
 
 ### Changed / Rebranded
 - **GitHub Repository & Bilingual Documentation**:

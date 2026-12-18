@@ -8,3 +8,5 @@ node_modules
 dist
 app/src-tauri/icons/android/
 app/src-tauri/icons/ios/
+__pycache__/
+*.pyc

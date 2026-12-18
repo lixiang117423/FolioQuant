@@ -1720,7 +1720,7 @@ dependencies = [
 
 [[package]]
 name = "leaftool-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "leaftool-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cc",
  "flate2",
@@ -1745,7 +1745,7 @@ dependencies = [
 
 [[package]]
 name = "leaftool-desktop"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "leaftool-core",

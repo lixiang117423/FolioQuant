@@ -156,13 +156,25 @@ pub fn load_source_image_preview(path: &Path) -> Result<LoadedSourceImage> {
         });
     }
     let img = read_rgb_image(path)?;
-    let rgb = img.to_rgb8();
+    // 超高分辨率原图（如 30MP+ 单反图）仅在预览编码时限制长边 2400px，
+    // 仍返回真实原始宽高，所有框选坐标与无损导出均基于全分辨率原图。
+    const MAX_PREVIEW_EDGE: usize = 2400;
+    let preview_img = if img.width.max(img.height) > MAX_PREVIEW_EDGE {
+        let scale = (MAX_PREVIEW_EDGE as f64) / (img.width.max(img.height) as f64);
+        let pw = ((img.width as f64) * scale).round().max(1.0) as usize;
+        let ph = ((img.height as f64) * scale).round().max(1.0) as usize;
+        crate::toolbox::resize_bilinear(&img, pw, ph)
+    } else {
+        img.clone()
+    };
+    let rgb = preview_img.to_rgb8();
     let mut preview_jpeg_bytes = Vec::new();
-    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut preview_jpeg_bytes, 94);
+    let mut encoder =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut preview_jpeg_bytes, 90);
     encoder.encode(
         rgb.as_raw(),
-        img.width as u32,
-        img.height as u32,
+        preview_img.width as u32,
+        preview_img.height as u32,
         image::ExtendedColorType::Rgb8,
     )?;
 

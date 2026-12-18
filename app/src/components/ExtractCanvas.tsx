@@ -199,7 +199,7 @@ export const ExtractCanvas: React.FC<Props> = ({
 
   useEffect(() => {
     fitView();
-  }, [fitView, previewJpegB64]);
+  }, [fitView, previewJpegB64, imgEl]);
 
   useEffect(() => {
     if (zoomCommand.seq === 0) return;
@@ -443,13 +443,26 @@ export const ExtractCanvas: React.FC<Props> = ({
     return () => cancelAnimationFrame(id);
   }, [drawCanvas]);
 
+  const hadSizeRef = useRef(false);
+
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const ro = new ResizeObserver(() => drawCanvas());
+    const ro = new ResizeObserver(() => {
+      if (stage.clientWidth > 0 && stage.clientHeight > 0) {
+        if (!hadSizeRef.current) {
+          hadSizeRef.current = true;
+          fitView();
+          return;
+        }
+        drawCanvas();
+      } else {
+        hadSizeRef.current = false;
+      }
+    });
     ro.observe(stage);
     return () => ro.disconnect();
-  }, [drawCanvas]);
+  }, [drawCanvas, fitView]);
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
@@ -607,10 +620,10 @@ export const ExtractCanvas: React.FC<Props> = ({
         : "crosshair";
 
   return (
-    <div ref={stageRef} className="crop-stage" style={{ cursor: cursorStyle }}>
+    <div ref={stageRef} className="crop-stage" style={{ height: 560, cursor: cursorStyle }}>
       <canvas
         ref={canvasRef}
-        style={{ width: "100%", height: "100%", display: "block" }}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }}
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
